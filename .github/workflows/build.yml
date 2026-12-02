@@ -5,41 +5,55 @@ on:
       branch-postfix:
         required: false
         type: string
+    outputs:
+      version:
+        value: ${{ jobs.build.outputs.version }}
 env:
-  BUILD: ${{ inputs.branch-postfix == 'master' && 'Release' || 'Debug' }}
+  BUILD: Release
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
       - name: Increment Version
+        id: increment
         uses: action-pack/increment@v2
         with:
           name: "VERSION"
           token: ${{ secrets.REPO_ACCESS_TOKEN }}
+      - name: Set Version
+        id: version
+        shell: pwsh
+        run: echo "version=2.0.${{ steps.increment.outputs.value }}${{ inputs.branch-postfix != 'master' && format('-{0}', inputs.branch-postfix) || '' }}" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 7.0.x
+          dotnet-version: 11.0.x
       - name: Build Executables
         shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          $env:GITHUB_RUN_ID = $null
-          dotnet publish --nologo -c $env:BUILD -r win-x64 --version-suffix test /p:Version=1.0.${{ vars.VERSION }}
-          dotnet publish --nologo -c $env:BUILD -r win-x86 --version-suffix test /p:Version=1.0.${{ vars.VERSION }}
-          dotnet publish --nologo -c $env:BUILD -r osx-x64 --version-suffix test /p:Version=1.0.${{ vars.VERSION }}
-          dotnet publish --nologo -c $env:BUILD -r linux-x64 --version-suffix test /p:Version=1.0.${{ vars.VERSION }}
+          $startPath = Join-Path (Get-Location) 'src' 'bin' $env:BUILD 'net11.0'
           $artifactPath = Join-Path (Get-Location) 'artifacts'
           if (!(Test-Path $artifactPath))
           {
               New-Item $artifactPath -ItemType Directory -Force
           }
-          $startPath = Join-Path (Get-Location) 'src' 'bin' $env:BUILD 'net7.0'
+          $env:GITHUB_RUN_ID = $null
+
+          dotnet publish src/Oxide.Compiler.csproj -r win-x64 -c $env:BUILD --self-contained --p:PublishAot=true --p:OptimizationPreference=Speed --p:PublishTrimmed=true --p:PublishSingleFile=true --p:PublishReadyToRun=true /p:Version=$env:VERSION
+          Copy-Item (Join-Path $startPath 'win-x64' 'publish' 'Oxide.Compiler.exe') (Join-Path $artifactPath 'win-x64.AOT.Compiler.exe') -Force
+
+          dotnet publish src/Oxide.Compiler.csproj -r win-x64 -c $env:BUILD --self-contained --p:PublishSingleFile=true --p:PublishReadyToRun=true /p:Version=$env:VERSION
           Copy-Item (Join-Path $startPath 'win-x64' 'publish' 'Oxide.Compiler.exe') (Join-Path $artifactPath 'win-x64.Compiler.exe') -Force
-          Copy-Item (Join-Path $startPath 'win-x86' 'publish' 'Oxide.Compiler.exe') (Join-Path $artifactPath 'win-x86.Compiler.exe') -Force
+
+          dotnet publish src/Oxide.Compiler.csproj -r linux-x64 -c $env:BUILD --self-contained --p:PublishSingleFile=true --p:PublishReadyToRun=true /p:Version=$env:VERSION
           Copy-Item (Join-Path $startPath 'linux-x64' 'publish' 'Oxide.Compiler') (Join-Path $artifactPath 'linux-x64.Compiler') -Force
-          Copy-Item (Join-Path $startPath 'osx-x64' 'publish' 'Oxide.Compiler') (Join-Path $artifactPath 'osx-x64.Compiler') -Force
+
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:

@@ -1,11 +1,14 @@
-name: Deploy to Cloadflare R2
+name: Deploy to Cloudflare R2
 on:
   push:
     branches:
       - master
-      - staging
       - develop
-      - roslyn
+  workflow_call:
+
+env:
+  BUILD: Release
+
 jobs:
   build:
     name: Run Build
@@ -13,28 +16,50 @@ jobs:
     secrets: inherit
     with:
       branch-postfix: ${{ github.ref_name }}
+
+  # Uploads to <branch>/<version>, the files directly in the branch folder still serve released Oxide.CSharp builds.
   deploy:
-    name: Deploy to R2
-    runs-on: ubuntu-22.04
+    name: Deploy to S3
+    uses: OxideMod/Actions/.github/workflows/r2-publish.yml@main
     needs: build
+    with:
+      subfolder: ${{ needs.build.outputs.version }}
+      CLOUDFLARE_R2_PUBLIC_URL_BASE: ${{ vars.CLOUDFLARE_R2_PUBLIC_URL_BASE }}
+    secrets: inherit
+
+  manifest:
+    name: Publish Manifest
+    runs-on: windows-latest
+    needs: [build, deploy]
     steps:
-      - name: Download Artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - uses: actions/download-artifact@v4
         with:
           name: ${{ github.event.repository.name }}
           path: artifacts
-      - name: Generate Checksum Files
-        shell: pwsh
-        run: |
-          Get-ChildItem -Path 'artifacts' | ForEach-Object { 
-              $md5 = (Get-FileHash $_.FullName -Algorithm MD5).Hash.ToLower()
-              $data = [System.Text.Encoding]::UTF8.GetBytes($md5)
-              [System.IO.File]::WriteAllBytes("$( $_.FullName ).md5", $data)
-          }
-      - name: Deploy to Cloadflare R2
-        run: |
-          aws s3 sync artifacts s3://oxide-downloads/artifacts/${{ github.event.repository.name }}/${{ github.ref_name }} --endpoint-url ${{ secrets.CLOUDFLARE_R2_ENDPOINT }}
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_KEY }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET }}
-          AWS_DEFAULT_REGION: auto
+      - name: Pack Manifest
+        run: dotnet pack manifest -c Release -p:ArtifactDir=${{ github.workspace }}/artifacts -p:Version=${{ needs.build.outputs.version }} -p:Folder=${{ github.ref_name }}/${{ needs.build.outputs.version }} -o src/bin/Release
+      - name: Push Sleet feed
+        uses: OxideMod/Actions/.github/actions/sleet-upload@main
+        with:
+          r2-key: ${{ secrets.CLOUDFLARE_R2_FEED_KEY }}
+          r2-secret: ${{ secrets.CLOUDFLARE_R2_FEED_SECRET }}
+          r2-endpoint: ${{ secrets.CLOUDFLARE_R2_FEED_ENDPOINT }}
+          feed-url: ${{ vars.CLOUDFLARE_R2_FEED_URL }}
+
+  notification:
+    name: Notify Discord
+    runs-on: ubuntu-latest
+    needs: [build, deploy, manifest]
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - name: Discord Notification
+        uses: OxideMod/Actions/.github/actions/discord-notify@main
+        with:
+          webhook-url: ${{ secrets.DISCORD_WEBHOOK }}
+          version: ${{ needs.build.outputs.version }}
+          status: ${{ (needs.build.result == 'success' && needs.deploy.result == 'success' && needs.manifest.result == 'success') && 'success' || 'failure' }}

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Carries the compiler version and the SHA-256 of its binaries, no binaries.
+       Pack with -p:ArtifactDir=<folder holding the published binaries> -p:Version=<compiler version>
+       -p:Folder=<folder the binaries are uploaded to>. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <PackageId>Oxide.Compiler.Manifest</PackageId>
+    <Description>Version and SHA-256 hashes of the Oxide compiler binaries.</Description>
+    <Authors>Oxide Team and Contributors</Authors>
+    <RepositoryUrl>https://github.com/OxideMod/Oxide.Compiler</RepositoryUrl>
+    <PackageIcon>icon.png</PackageIcon>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>$(NoWarn);NU5128;CS2008</NoWarn>
+    <PackedProps>$(BaseIntermediateOutputPath)Oxide.Compiler.Manifest.props</PackedProps>
+    <Folder Condition="'$(Folder)' == ''">$(Version)</Folder>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <Target Name="FillManifestProps" BeforeTargets="_GetPackageFiles">
+    <GetFileHash Files="$(ArtifactDir)\win-x64.AOT.Compiler.exe" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="WinSha256" />
+    </GetFileHash>
+    <GetFileHash Files="$(ArtifactDir)\linux-x64.Compiler" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="LinuxSha256" />
+    </GetFileHash>
+    <Copy SourceFiles="Oxide.Compiler.Manifest.props" DestinationFiles="$(PackedProps)" />
+    <XmlPoke XmlInputPath="$(PackedProps)" Query="/Project/PropertyGroup/OxideCompilerVersion" Value="$(Version)" />
+    <XmlPoke XmlInputPath="$(PackedProps)" Query="/Project/PropertyGroup/OxideCompilerFolder" Value="$(Folder)" />
+    <XmlPoke XmlInputPath="$(PackedProps)" Query="/Project/PropertyGroup/OxideCompilerWinSha256" Value="$(WinSha256)" />
+    <XmlPoke XmlInputPath="$(PackedProps)" Query="/Project/PropertyGroup/OxideCompilerLinuxSha256" Value="$(LinuxSha256)" />
+    <ItemGroup>
+      <None Include="$(PackedProps)" Pack="true" PackagePath="build\" />
+    </ItemGroup>
+  </Target>
+</Project>

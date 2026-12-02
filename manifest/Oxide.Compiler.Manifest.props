@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <OxideCompilerVersion></OxideCompilerVersion>
+    <OxideCompilerFolder></OxideCompilerFolder>
+    <OxideCompilerWinFile>win-x64.AOT.Compiler.exe</OxideCompilerWinFile>
+    <OxideCompilerWinSha256></OxideCompilerWinSha256>
+    <OxideCompilerLinuxFile>linux-x64.Compiler</OxideCompilerLinuxFile>
+    <OxideCompilerLinuxSha256></OxideCompilerLinuxSha256>
+  </PropertyGroup>
+</Project>
